@@ -57,6 +57,40 @@ class ArtifactHashTest {
     }
 
     @Test
+    fun aHashThatIsNotHexIsRejected() {
+        val e = expectThrows(ArtifactHashException::class.java) {
+            ArtifactHash.of(Updater.Hashes(SHA1_VALUE, NOT_HEX), listOf(MD5))
+        }
+
+        assertTrue(e.message!!.startsWith("The server sent a malformed MD5 hash"), e.message)
+    }
+
+    @Test
+    fun aHashOfTheWrongLengthIsRejected() {
+        expectThrows(ArtifactHashException::class.java) {
+            ArtifactHash.of(ALL.copy(sha256 = MD5_VALUE), listOf(SHA256))
+        }
+        expectThrows(ArtifactHashException::class.java) {
+            ArtifactHash.of(ALL.copy(md5 = MD5_VALUE + "0"), listOf(MD5))
+        }
+    }
+
+    @Test
+    fun aMalformedHashDoesNotFallBackToTheNextAlgorithm() {
+        val hashes = ALL.copy(sha256 = "z" + SHA256_VALUE.drop(1))
+
+        expectThrows(ArtifactHashException::class.java) { ArtifactHash.of(hashes, HaraClientData.DEFAULT_ARTIFACT_HASHES) }
+        assertNull(ArtifactHash.ofOrNull(hashes, HaraClientData.DEFAULT_ARTIFACT_HASHES))
+    }
+
+    @Test
+    fun onlyValidHashesCanBeCreated() {
+        expectThrows(IllegalArgumentException::class.java) { ArtifactHash(MD5, NOT_HEX) }
+        expectThrows(IllegalArgumentException::class.java) { ArtifactHash(SHA256, SHA256_VALUE.uppercase()) }
+        expectThrows(IllegalArgumentException::class.java) { ArtifactHash(SHA1, MD5_VALUE) }
+    }
+
+    @Test
     fun toStringNamesTheAlgorithm() {
         assertEquals(ArtifactHash(SHA256, SHA256_VALUE).toString(), "sha256 $SHA256_VALUE")
     }
@@ -65,6 +99,7 @@ class ArtifactHashTest {
         private const val MD5_VALUE = "5d41402abc4b2a76b9719d911017c592"
         private const val SHA1_VALUE = "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"
         private const val SHA256_VALUE = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        private const val NOT_HEX = "not/a-hex/hash"
         private val ALL = Updater.Hashes(SHA1_VALUE, MD5_VALUE, SHA256_VALUE)
         private val NO_SHA256 = Updater.Hashes(SHA1_VALUE, MD5_VALUE)
     }
