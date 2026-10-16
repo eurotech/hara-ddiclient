@@ -10,8 +10,10 @@
 
 package org.eclipse.hara.ddiclient.api.actors
 
+import org.eclipse.hara.ddiclient.api.HashAlgorithm
 import org.eclipse.hara.ddiclient.api.PathResolver
 import org.eclipse.hara.ddiclient.api.actors.FileDownloader.Companion.DOWNLOADING_EXTENSION
+import org.eclipse.hara.ddiclient.api.actors.FileDownloader.Companion.hashFileExtension
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.io.IOException
@@ -21,50 +23,55 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 /**
  * Removes the artifacts that the current update doesn't need from the artifacts directory.
  *
- * Only the files the client creates are removed: `<md5>`, `<md5>.md5` and `<md5>.downloading`.
+ * Only the files the client creates are removed: `<hash>`, `<hash>.<algorithm>` (e.g. `<hash>.sha256`)
+ * and `<hash>.downloading`, where `<hash>` is an MD5, SHA-1 or SHA-256 hash.
  * Other files and directories are left alone, since the directory may be shared with the
  * integrator (e.g. /data/ota_package on Android). Symbolic links are never followed nor removed,
  * so nothing outside the directory is touched.
  *
- * In the artifacts directory a completed download `<md5>` and its `<md5>.md5` are removed only
- * when that `<md5>.md5` contains the md5, as the client writes it after each download: a file
- * that is only named like an artifact is kept. Release 2.0.0 didn't write `<md5>.md5`, so in its
- * layout the names are enough. An `<md5>.md5` is removed only once its `<md5>` is gone, so an
- * artifact that can't be removed is tried again by the next cleanup.
+ * In the artifacts directory a completed download `<hash>` and its `<hash>.<algorithm>` are removed
+ * only when a `<hash>.<algorithm>` contains the hash, as the client writes it after each download:
+ * a file that is only named like an artifact is kept. Earlier releases wrote `<md5>.md5`, so their
+ * downloads are recognised too. Release 2.0.0 didn't write that file, so in its layout the names
+ * are enough. A `<hash>.<algorithm>` is removed only once its `<hash>` is gone, so an artifact
+ * that can't be removed is tried again by the next cleanup.
  */
 internal object ArtifactsCleaner {
 
     private val LOG = LoggerFactory.getLogger(ArtifactsCleaner::class.java)
 
-    private val CLIENT_FILE_NAME = Regex("([0-9a-f]{32})(\\.md5|\\.$DOWNLOADING_EXTENSION)?")
+    private val HASH_FILE_EXTENSIONS = HashAlgorithm.values().map(::hashFileExtension)
 
-    private const val MD5_EXTENSION = ".md5"
+    private val CLIENT_FILE_NAME = Regex(
+        "([0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})" +
+            (HASH_FILE_EXTENSIONS + DOWNLOADING_EXTENSION).joinToString("|", "(?:\\.(", "))?"))
 
     // Release 2.0.0 stored the artifacts in <dir>/artifacts/<actionId>/
     private val LEGACY_ACTION_DIR_NAME = Regex("[0-9]+")
 
     // delete is replaced only by the tests
-    fun clean(dir: File, md5sToKeep: Set<String>, delete: (File) -> Boolean = File::delete) {
-        deleteClientFiles(dir, md5sToKeep, checkMd5Files = true, delete)
+    fun clean(dir: File, hashesToKeep: Set<String>, delete: (File) -> Boolean = File::delete) {
+        deleteClientFiles(dir, hashesToKeep, checkHashFiles = true, delete)
         cleanLegacyLayout(File(dir, PathResolver.ROOT), delete)
     }
 
     private fun deleteClientFiles(
         dir: File,
-        md5sToKeep: Set<String>,
-        checkMd5Files: Boolean,
+        hashesToKeep: Set<String>,
+        checkHashFiles: Boolean,
         delete: (File) -> Boolean
     ) {
-        // Every file is checked before any is removed, and an <md5>.md5 is removed after its
-        // <md5>: without the <md5>.md5 the <md5> would look like a file not created by the
-        // client, so an <md5> that can't be removed keeps its <md5>.md5 for the next cleanup
-        val (md5Files, otherFiles) = dir.listFiles()
+        // Every file is checked before any is removed, and a <hash>.<algorithm> is removed after
+        // its <hash>: without the <hash>.<algorithm> the <hash> would look like a file not created
+        // by the client, so a <hash> that can't be removed keeps its <hash>.<algorithm> files for
+        // the next cleanup
+        val (hashFiles, otherFiles) = dir.listFiles()
             .orEmpty()
-            .filter { isClientFileToRemove(it, md5sToKeep, checkMd5Files) }
-            .partition { it.name.endsWith(MD5_EXTENSION) }
+            .filter { isClientFileToRemove(it, hashesToKeep, checkHashFiles) }
+            .partition { it.name.substringAfter('.', "") in HASH_FILE_EXTENSIONS }
         val notRemoved = otherFiles.filterNot { remove(it, delete) }.map { it.name }.toSet()
-        md5Files
-            .filter { it.name.removeSuffix(MD5_EXTENSION) !in notRemoved }
+        hashFiles
+            .filter { it.name.substringBefore('.') !in notRemoved }
             .forEach { remove(it, delete) }
     }
 
@@ -77,24 +84,25 @@ internal object ArtifactsCleaner {
         }
     }
 
-    private fun isClientFileToRemove(file: File, md5sToKeep: Set<String>, checkMd5Files: Boolean): Boolean {
+    private fun isClientFileToRemove(file: File, hashesToKeep: Set<String>, checkHashFiles: Boolean): Boolean {
         val name = CLIENT_FILE_NAME.matchEntire(file.name) ?: return false
-        val md5 = name.groupValues[1]
-        if (md5 in md5sToKeep || !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) {
+        val hash = name.groupValues[1]
+        val extension = name.groupValues[2]
+        if (hash in hashesToKeep || !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) {
             return false
         }
         return when {
-            !checkMd5Files -> true
-            name.groupValues[2] == MD5_EXTENSION -> isMd5FileOf(file, md5)
-            name.groupValues[2].isEmpty() -> isMd5FileOf(File(file.parentFile, md5 + MD5_EXTENSION), md5)
-            else -> true // <md5>.downloading
+            !checkHashFiles -> true
+            extension in HASH_FILE_EXTENSIONS -> isHashFileOf(file, hash)
+            extension.isEmpty() -> HASH_FILE_EXTENSIONS.any { isHashFileOf(File(file.parentFile, "$hash.$it"), hash) }
+            else -> true // <hash>.downloading
         }
     }
 
-    private fun isMd5FileOf(file: File, md5: String): Boolean = try {
+    private fun isHashFileOf(file: File, hash: String): Boolean = try {
         Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) &&
-            file.length() == md5.length.toLong() &&
-            file.readText() == md5
+            file.length() == hash.length.toLong() &&
+            file.readText() == hash
     } catch (e: IOException) {
         LOG.warn("Can't read ${file.absolutePath}, keeping the artifact", e)
         false
@@ -107,7 +115,7 @@ internal object ArtifactsCleaner {
         legacyRoot.listFiles()
             ?.filter { isRealDirectory(it) && LEGACY_ACTION_DIR_NAME.matches(it.name) }
             ?.forEach { actionDir ->
-                deleteClientFiles(actionDir, emptySet(), checkMd5Files = false, delete)
+                deleteClientFiles(actionDir, emptySet(), checkHashFiles = false, delete)
                 deleteIfEmpty(actionDir)
             }
         deleteIfEmpty(legacyRoot)

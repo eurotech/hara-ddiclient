@@ -111,8 +111,8 @@ class HaraClientDeploymentTest {
 
         assertEquals(server.awaitClosed("1").finished, "success", server.feedback.toString())
         assertEquals(server.awaitClosed("2").finished, "success", server.feedback.toString())
-        val world = md5("world")
-        assertEquals(filesDuringTheSecondUpdate.get(), setOf(world, "$world.md5", "notes.txt"))
+        val world = sha256("world")
+        assertEquals(filesDuringTheSecondUpdate.get(), setOf(world, "$world.sha256", "notes.txt"))
     }
 
     @Test
@@ -168,7 +168,7 @@ class HaraClientDeploymentTest {
     companion object {
         private const val UPDATE_POLLS = 4
 
-        private fun md5(content: String) = MessageDigest.getInstance("MD5")
+        private fun sha256(content: String) = MessageDigest.getInstance("SHA-256")
             .digest(content.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 }

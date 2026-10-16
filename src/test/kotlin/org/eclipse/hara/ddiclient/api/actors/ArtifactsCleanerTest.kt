@@ -109,8 +109,49 @@ class ArtifactsCleanerTest {
     }
 
     @Test
+    fun keepsTheSha256FileOfAnArtifactThatCantBeRemovedUntilTheNextCleanup() {
+        downloaded(SHA256)
+
+        ArtifactsCleaner.clean(dir, emptySet()) { it.name != SHA256 && it.delete() }
+
+        assertEquals(names(dir), setOf(SHA256, "$SHA256.sha256"))
+
+        ArtifactsCleaner.clean(dir, emptySet())
+
+        assertEquals(names(dir), emptySet<String>())
+    }
+
+    @Test
+    fun removesTheFilesOfEveryHashAlgorithm() {
+        downloaded(SHA1, SHA256, OLD)
+        files("$SHA256.downloading")
+
+        ArtifactsCleaner.clean(dir, emptySet())
+
+        assertEquals(names(dir), emptySet<String>())
+    }
+
+    @Test
+    fun keepsAFileNamedLikeASha256ArtifactWithoutItsHashFile() {
+        files(SHA256, "$SHA256.sha256")
+
+        ArtifactsCleaner.clean(dir, emptySet())
+
+        assertEquals(names(dir), setOf(SHA256, "$SHA256.sha256"))
+    }
+
+    @Test
+    fun keepsTheFilesOfTheCurrentUpdateNamedAfterTheirSha256() {
+        downloaded(SHA256, OLD)
+
+        ArtifactsCleaner.clean(dir, setOf(SHA256))
+
+        assertEquals(names(dir), setOf(SHA256, "$SHA256.sha256"))
+    }
+
+    @Test
     fun leavesFilesNotCreatedByTheClientAlone() {
-        val foreign = setOf("notes.txt", OLD.dropLast(1), "$OLD.bak", "update.zip")
+        val foreign = setOf("notes.txt", OLD.dropLast(1), "$OLD.bak", "update.zip", SHA256 + "0", "$SHA256.md4")
         foreign.forEach { File(dir, it).writeText("foreign") }
         File(dir, "$OTHER_CURRENT/inner").apply { parentFile.mkdirs() }.writeText("foreign")
         File(dir, "data/inner").apply { parentFile.mkdirs() }.writeText("foreign")
@@ -190,10 +231,15 @@ class ArtifactsCleanerTest {
         File(dir, it).apply { parentFile.mkdirs() }.writeText("content")
     }
 
-    // A completed download, as FileDownloader leaves it: the artifact and <md5>.md5 with its md5
-    private fun downloaded(vararg md5s: String) = md5s.forEach {
+    // A completed download, as FileDownloader leaves it: the artifact and <hash>.<algorithm> with its hash
+    private fun downloaded(vararg hashes: String) = hashes.forEach {
+        val algorithm = when (it.length) {
+            32 -> "md5"
+            40 -> "sha1"
+            else -> "sha256"
+        }
         File(dir, it).writeText("content")
-        File(dir, "$it.md5").writeText(it)
+        File(dir, "$it.$algorithm").writeText(it)
     }
 
     private fun outsideFiles(vararg paths: String) = paths.forEach {
@@ -220,5 +266,7 @@ class ArtifactsCleanerTest {
         private const val CURRENT = "5d41402abc4b2a76b9719d911017c592"
         private const val OTHER_CURRENT = "d41d8cd98f00b204e9800998ecf8427e"
         private const val OLD = "7d793037a0760186574b0282f2f435e7"
+        private const val SHA1 = "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"
+        private const val SHA256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
     }
 }
