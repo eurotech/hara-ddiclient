@@ -30,7 +30,6 @@ import org.eclipse.hara.ddi.api.model.DeploymentFeedbackRequest.Status.Result.Fi
 import kotlinx.coroutines.ObsoleteCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.eclipse.hara.ddi.api.model.CancelFeedbackRequest
 import org.eclipse.hara.ddi.api.model.DeploymentBaseResponse
@@ -108,7 +107,7 @@ private constructor(scope: ActorScope) : AbstractActor(scope) {
     }
 
     private fun forceUpdateDevice(state: State): String {
-        forcedUpdateJob = launch {
+        forcedUpdateJob = launchCatching {
             forceRequest.onAuthorizationReceive {
                 startUpdateProcedure(DeploymentInfo(state.deplBaseResp!!))
             }
@@ -118,7 +117,7 @@ private constructor(scope: ActorScope) : AbstractActor(scope) {
 
     private fun attemptUpdateDevice(state: State): String {
         become(waitingUpdateAuthorization(state))
-        waitingAuthJob = launch {
+        waitingAuthJob = launchCatching {
             softRequest.onAuthorizationReceive(
                 onWaitForAuthorization = {
                     notificationManager.send(
