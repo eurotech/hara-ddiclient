@@ -312,10 +312,10 @@ private constructor(scope: ActorScope) : AbstractActor(scope) {
     // timeout in its code) and fails the download. Left to escape, it would end this actor with
     // no feedback, and the action would stay open
     private suspend fun requiredArtifacts(dbr: DeploymentBaseResponse) = try {
-        registry.allRequiredArtifactsFor(dbr.deployment.chunks)
+        registry.allRequiredArtifactsFor(dbr.id, dbr.deployment.chunks)
     } catch (e: CancellationException) {
         currentCoroutineContext().ensureActive()
-        throw UpdaterException("An updater's requiredSoftwareModulesAndPriority cancelled: " +
+        throw UpdaterException("An updater's softwareModulesToDownload cancelled: " +
                 "${e.javaClass.name}: ${e.message}", e).also { LOG.error(it.message, e) }
     }
 

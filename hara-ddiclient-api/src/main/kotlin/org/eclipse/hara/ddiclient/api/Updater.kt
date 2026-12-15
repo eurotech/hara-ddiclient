@@ -1,5 +1,5 @@
 /*
- * Copyright © 2017-2026  Kynetics, Inc.
+ * Copyright © 2017-2026  Kynetics, Inc. and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -51,6 +51,20 @@ interface Updater {
                                 it.version,
                                 it.artifacts.map { a -> a.hashes }.toSet())
                     }.toSet())
+
+    /**
+     * Method that selects the software modules whose artifacts the client downloads for an
+     * action, among the ones that [requiredSoftwareModulesAndPriority] selects: e.g. none for an
+     * action whose update the [Updater] already holds, as after a restart. [apply] still gets
+     * every software module that [requiredSoftwareModulesAndPriority] selects.
+     *
+     * @param actionId id of the hawkBit action that offers the software modules.
+     * @param swModules list of available software modules.
+     * @return the software modules to download, by default every one that
+     * [requiredSoftwareModulesAndPriority] selects.
+     */
+    fun softwareModulesToDownload(actionId: String, swModules: Set<SwModule>): Set<SwModsApplication.SwModule> =
+            requiredSoftwareModulesAndPriority(swModules).swModules
 
     /**
      * @return true if the update is cancellable, false otherwise

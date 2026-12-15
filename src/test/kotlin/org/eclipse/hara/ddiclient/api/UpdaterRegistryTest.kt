@@ -60,14 +60,39 @@ class UpdaterRegistryTest {
     fun requiredArtifactsAreTheUnionOverAllUpdaters() {
         val registry = UpdaterRegistry(TypeUpdater("os", priority = 1), TypeUpdater("application", priority = 2))
 
-        assertEquals(registry.allRequiredArtifactsFor(chunks), setOf(Updater.Hashes("a1", "m1"), Updater.Hashes("a2", "m2")))
+        assertEquals(registry.allRequiredArtifactsFor("1", chunks), setOf(Updater.Hashes("a1", "m1"), Updater.Hashes("a2", "m2")))
     }
 
     @Test
     fun modulesNoUpdaterAsksForAreNotRequired() {
         val registry = UpdaterRegistry(TypeUpdater("os", priority = 1))
 
-        assertEquals(registry.allRequiredArtifactsFor(chunks), setOf(Updater.Hashes("a1", "m1")))
+        assertEquals(registry.allRequiredArtifactsFor("1", chunks), setOf(Updater.Hashes("a1", "m1")))
+    }
+
+    @Test
+    fun anUpdaterCanSkipTheDownloadOfAnActionItAlreadyHolds() {
+        val registry = UpdaterRegistry(SkippingUpdater("7"))
+
+        assertEquals(registry.allRequiredArtifactsFor("7", chunks), emptySet<Updater.Hashes>())
+        assertEquals(registry.allRequiredArtifactsFor("8", chunks), setOf(Updater.Hashes("a1", "m1"), Updater.Hashes("a2", "m2")))
+    }
+
+    @Test
+    fun anUpdaterThatSkipsTheDownloadStillGetsEveryModuleToApply() {
+        val ordered = UpdaterRegistry(SkippingUpdater("7")).allUpdatersWithSwModulesOrderedForPriority(chunks)
+
+        assertEquals(ordered.single().softwareModules.map { it.name }.toSet(), setOf("linux", "app"))
+    }
+
+    @Test
+    fun anErrorChoosingTheModulesToDownloadIsWrappedInUpdaterException() {
+        val registry = UpdaterRegistry(SkippingUpdater("7", error = IllegalStateException("boom")))
+
+        val e = expectThrows(UpdaterException::class.java) { registry.allRequiredArtifactsFor("7", chunks) }
+
+        assertEquals(e.message, "${SkippingUpdater::class.java.name}.softwareModulesToDownload failed: " +
+                "java.lang.IllegalStateException: boom")
     }
 
     @Test
@@ -84,7 +109,7 @@ class UpdaterRegistryTest {
         val registry = UpdaterRegistry(TypeUpdater("os", priority = 1), FailingUpdater(IllegalStateException("boom")))
 
         val e = expectThrows(UpdaterException::class.java) { registry.allUpdatersWithSwModulesOrderedForPriority(chunks) }
-        assertThrows(UpdaterException::class.java) { registry.allRequiredArtifactsFor(chunks) }
+        assertThrows(UpdaterException::class.java) { registry.allRequiredArtifactsFor("1", chunks) }
 
         assertTrue(e.cause is IllegalStateException)
         assertEquals(e.message, "${FailingUpdater::class.java.name}.requiredSoftwareModulesAndPriority failed: " +
@@ -95,7 +120,7 @@ class UpdaterRegistryTest {
     fun linkageErrorsAreWrappedToo() {
         val registry = UpdaterRegistry(FailingUpdater(NoClassDefFoundError("org/example/Missing")))
 
-        val e = expectThrows(UpdaterException::class.java) { registry.allRequiredArtifactsFor(chunks) }
+        val e = expectThrows(UpdaterException::class.java) { registry.allRequiredArtifactsFor("1", chunks) }
 
         assertTrue(e.cause is NoClassDefFoundError)
     }
@@ -104,7 +129,7 @@ class UpdaterRegistryTest {
     fun cancellationIsNotWrapped() {
         val registry = UpdaterRegistry(FailingUpdater(CancellationException("stopped")))
 
-        assertThrows(CancellationException::class.java) { registry.allRequiredArtifactsFor(chunks) }
+        assertThrows(CancellationException::class.java) { registry.allRequiredArtifactsFor("1", chunks) }
     }
 
     @Test
@@ -137,6 +162,17 @@ class UpdaterRegistryTest {
 
         override fun apply(modules: Set<Updater.SwModuleWithPath>, messenger: Updater.Messenger): Updater.UpdateResult =
             throw error
+    }
+
+    private class SkippingUpdater(private val heldActionId: String, private val error: Throwable? = null) : Updater {
+
+        override fun softwareModulesToDownload(actionId: String, swModules: Set<Updater.SwModule>): Set<Updater.SwModsApplication.SwModule> {
+            error?.let { throw it }
+            return if (actionId == heldActionId) emptySet() else super.softwareModulesToDownload(actionId, swModules)
+        }
+
+        override fun apply(modules: Set<Updater.SwModuleWithPath>, messenger: Updater.Messenger) =
+            Updater.UpdateResult(true)
     }
 
     private class TypeUpdater(

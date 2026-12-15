@@ -58,7 +58,7 @@ class HaraClientUpdaterErrorTest {
         server.startClient(updaters = listOf(UpdaterThatThrowsOnce("requiredSoftwareModulesAndPriority")))
 
         assertFailedThenNextInstalled("Failed to select the files to download: " +
-                "${UpdaterThatThrowsOnce::class.java.name}.requiredSoftwareModulesAndPriority failed: " +
+                "${UpdaterThatThrowsOnce::class.java.name}.softwareModulesToDownload failed: " +
                 "java.lang.IllegalStateException: boom")
     }
 
@@ -101,7 +101,7 @@ class HaraClientUpdaterErrorTest {
         server.startClient(updaters = listOf(UpdaterThatThrowsOnce("requiredSoftwareModulesAndPriority", error = ::timeout)))
 
         assertFailedThenNextInstalled("Failed to select the files to download: " +
-                "An updater's requiredSoftwareModulesAndPriority cancelled: " +
+                "An updater's softwareModulesToDownload cancelled: " +
                 "kotlinx.coroutines.TimeoutCancellationException: Timed out waiting for 10 ms")
     }
 
@@ -143,7 +143,7 @@ class HaraClientUpdaterErrorTest {
         permit.complete(true)
 
         assertFailedThenNextInstalled("Failed to select the files to download: " +
-                "${UpdaterThatChoosesOnce::class.java.name}.requiredSoftwareModulesAndPriority failed: " +
+                "${UpdaterThatChoosesOnce::class.java.name}.softwareModulesToDownload failed: " +
                 "java.lang.IllegalStateException: boom")
         assertEquals(server.feedback.count { it.actionId == "1" && it.execution == "closed" }, 1,
             server.feedback.toString())
