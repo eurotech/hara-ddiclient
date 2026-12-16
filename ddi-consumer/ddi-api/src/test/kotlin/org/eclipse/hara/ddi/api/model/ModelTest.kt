@@ -127,6 +127,16 @@ class ModelTest {
         assertTrue(Instant.parse(time).toEpochMilli() in before..after, time)
     }
 
+    @Test
+    fun configDataTimeIsTheCurrentInstantWithMilliseconds() {
+        val before = Instant.now().toEpochMilli()
+        val time = ConfigurationDataRequest.of(mapOf("k" to "v"), ConfigurationDataRequest.Mode.merge).time
+        val after = Instant.now().toEpochMilli()
+
+        assertTrue(time.matches(Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z""")), time)
+        assertTrue(Instant.parse(time).toEpochMilli() in before..after, time)
+    }
+
     companion object {
         private const val BASE = "https://hawkbit.example.com/DEFAULT/controller/v1/device-1"
     }

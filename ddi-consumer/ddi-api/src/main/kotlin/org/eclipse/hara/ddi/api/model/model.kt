@@ -152,7 +152,7 @@ data class ConfigurationDataRequest(
     companion object {
         fun of(map: Map<String, String>? = null, mode: Mode) = ConfigurationDataRequest(
                 "",
-                "20140511T121314", // Instant.now().toString(),
+                FEEDBACK_TIME_FORMAT.format(Instant.now()),
                 Status(
                         Status.Execution.closed,
                         Status.Result(
